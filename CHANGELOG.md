@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.4.1] - 2026-11-28
+
+### Fixed
+- scriptcomp: --graphviz output no longer breaks dot when a string or json constant contains { or }, and special characters in strings are now shown instead of removed.
+
 ## [2.4.0] - 2026-11-28
 
 ### Fixed

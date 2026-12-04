@@ -50,6 +50,18 @@
         "sha1": "6357ab195ec23e0e0a54d4d8b5e0212456bf899e"
       }
     },
+    "yaml": {
+      "version": "2.3.0",
+      "vcsRevision": "204e95cd521eaaed8535d36742023d65938244a0",
+      "url": "https://github.com/flyx/NimYAML",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim"
+      ],
+      "checksums": {
+        "sha1": "935c99cbf231dfcfaf4db529e16208b9965a1e69"
+      }
+    },
     "unicodedb": {
       "version": "0.13.2",
       "vcsRevision": "66f2458710dc641dd4640368f9483c8a0ec70561",

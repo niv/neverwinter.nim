@@ -1,15 +1,18 @@
 import shared
+import neverwinter/gffyaml
 
-const SupportedFormatsSimple = ["gff", "json"]
+const SupportedFormatsSimple = ["gff", "json", "yaml"]
 const SupportedFormats = {
   "json": @["json"],
+  "yaml": @["yaml", "yml"],
   "gff": GffExtensions
 }.toTable
 
 let args = DOC """
-Convert gff data to json.
+Convert gff data to json or yaml.
 
 The json data is compatible with https://github.com/niv/nwn-lib.
+The yaml data uses the same schema as the json data, not nwn-lib's YAML format.
 
 Supported input/output formats: """ & SupportedFormatsSimple.join(", ") & """
 
@@ -54,6 +57,7 @@ var state: GffRoot
 case informat:
 of "gff":    state = input.readGffRoot(false)
 of "json":   state = input.parseJson(inputfile).gffRootFromJson()
+of "yaml":   state = input.gffRootFromYaml(inputfile)
 else: quit("Unsupported informat: " & informat)
 
 proc postProcessJson(j: JsonNode) =
@@ -84,4 +88,5 @@ of "json":
              postProcessJson(j)
              output.write(if args["--pretty"]: j.pretty() else: $j)
              output.write("\n")
+of "yaml":   output.writeYaml(state)
 else: quit("Unsupported outformat: " & outformat)

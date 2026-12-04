@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- gff: `nwn_gff` can read and write YAML (`-k yaml`), in the same schema as the json output (not nwn-lib's YAML format).
+
 ## [2.4.1] - 2026-11-28
 
 ### Fixed

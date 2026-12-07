@@ -84,6 +84,11 @@ type
     graphvizOut: string
     requireEntryPoint: bool
     fatalWarnings: bool
+    # True when a single <file> was named rather than a -c spec: an input the
+    # user asked for by name should not be silently skipped for having no entry
+    # point (issue #161); whole-directory builds use -c and routinely include
+    # #include files.
+    singleFile: bool
 
   GlobalState = object
     args: OptArgs  # readonly
@@ -224,7 +229,8 @@ proc getThreadState(): ThreadState {.gcsafe.} =
     state.cNSS.setRequireEntryPoint(params.requireEntryPoint)
   state
 
-proc doCompile(num, total: Positive, p: string, overrideOutPath: string = "") {.gcsafe.} =
+proc doCompile(num, total: Positive, p: string, overrideOutPath: string = ""): bool {.gcsafe.} =
+  ## Returns true if the file was skipped because it has no entry point.
   # After an error that aborts the run, skip files that have not started yet.
   if gAborted.load:
     return
@@ -293,8 +299,20 @@ proc doCompile(num, total: Positive, p: string, overrideOutPath: string = "") {.
         debug prefix, "Success", timingPostfix()
 
     of 623:
-      atomicInc gSkips
-      debug prefix, "no main (include?)", timingPostfix()
+      if params.singleFile:
+        # The user named this file, so quietly producing nothing would hide a
+        # real mistake (issue #161). `--no-require-entry-point` validates
+        # entry-point-less files without treating them as failures.
+        atomicInc gErrors
+        if params.continueOnError:
+          error prefix, ret.str, timingPostfix()
+        else:
+          fatal prefix, ret.str, timingPostfix()
+          gAborted.store(true)
+      else:
+        atomicInc gSkips
+        result = true
+        debug prefix, "skipped (no entry point)", timingPostfix()
     else:
       atomicInc gErrors
       if params.continueOnError:
@@ -306,11 +324,11 @@ proc doCompile(num, total: Positive, p: string, overrideOutPath: string = "") {.
 
   else: discard
 
-proc doCompileTask(num, total: Positive, p: string, overrideOutPath: string) {.gcsafe, raises: [].} =
+proc doCompileTask(num, total: Positive, p: string, overrideOutPath: string): bool {.gcsafe, raises: [].} =
   ## Task-pool entry point: exceptions must not escape a pool task, so surface
   ## them as a counted error instead.
   try:
-    doCompile(num, total, p, overrideOutPath)
+    result = doCompile(num, total, p, overrideOutPath)
   except Exception as e:
     atomicInc gErrors
     gAborted.store(true)
@@ -346,19 +364,28 @@ proc collect(into: var seq[string], path: string) =
 # Global mainloop. Queues up all files to be compiled onto the task pool, then
 # waits for the pool to become idle.
 
-proc compileAll(queue: seq[string], overrideOutPath: string = "") =
+proc compileAll(queue: seq[string], overrideOutPath: string = "",
+                skipped: var seq[string]) =
   if queue.len == 0:
     return
 
   var pool = Taskpool.new(numThreads = globalState.params.parallel)
+  var pending: seq[FlowVar[bool]]
   for idx, q in queue:
-    pool.spawn doCompileTask(idx+1, queue.len, q, overrideOutPath)
+    pending.add pool.spawn doCompileTask(idx+1, queue.len, q, overrideOutPath)
 
   # Barrier: wait for all tasks, then release the pool.
   pool.syncAll()
+  for idx, fv in pending:
+    if sync(fv):
+      # Keep queue order: the list ends up deterministic even though the tasks
+      # finish out of order.
+      skipped.add queue[idx]
   pool.shutdown()
 
 proc main() =
+  var skipped: seq[string]
+
   if globalState.args["<spec>"]:
     var queue: seq[string]
     for fn in globalState.args["<spec>"]:
@@ -366,7 +393,7 @@ proc main() =
 
     queue = queue.deduplicate
 
-    compileAll(queue)
+    compileAll(queue, skipped = skipped)
 
   elif globalState.args["<file>"]:
     let file = $globalState.args["<file>"]
@@ -374,13 +401,25 @@ proc main() =
       fatal file, ": Don't know how to compile or does not exist"
       quit(1)
 
-    compileAll(@[file], if globalState.args["-o"]: $globalState.args["-o"] else: "")
+    globalState.params.singleFile = true
+    compileAll(@[file],
+      if globalState.args["-o"]: $globalState.args["-o"] else: "", skipped)
 
   else:
     doAssert(false)
 
   info format("$# successful, $# skipped, $# errored",
     gSuccesses.load, gSkips.load, gErrors.load)
+
+  if skipped.len > 0:
+    # Make a silent skip explicit: builds full of include files legitimately
+    # have none, but a script that lost its entry point looks identical in the
+    # counts alone (issue #161). --verbose logs every file as it is skipped.
+    const MaxListed = 5
+    var msg = "skipped (no entry point): " & skipped[0 ..< min(MaxListed, skipped.len)].join(", ")
+    if skipped.len > MaxListed:
+      msg.add format(" and $# more (--verbose lists all)", skipped.len - MaxListed)
+    info msg
 
   if gErrors.load > 0:
     quit(1)

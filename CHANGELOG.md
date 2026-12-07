@@ -1,8 +1,19 @@
 # Changelog
 
+## [2.4.2] - 2026-12-07
+
+### Changed
+
+- scriptcomp: `nwn_script_comp` now lists the files it skipped for having no entry point, and treats this as an error when a single file is named. Use `--no-require-entry-point` to validate entry-point-less files without failing.
+
+### Fixed
+
+- scriptcomp: Scripts whose entry point is implemented by an #include are compiled again.
+
 ## [2.4.1] - 2026-11-28
 
 ### Fixed
+
 - scriptcomp: --graphviz output no longer breaks dot when a string or json constant contains { or }, and special characters in strings are now shown instead of removed.
 
 ## [2.4.0] - 2026-11-28

@@ -736,9 +736,11 @@ public:
 
     // The compile-file level this identifier was declared at: 0 for predefined
     // identifiers (the language spec), 1 for the script being compiled, and
-    // >= 2 for #included files. The entry point (void main() vs.
-    // int StartingConditional()) must come from the script itself, never from
-    // an include (see neverwinter.nim issue #150).
+    // >= 2 for #included files. InstallLoader consults it to decide which entry
+    // point the script itself declares, since a void main() from an #include
+    // must not hijack a top-level int StartingConditional() (issue #150).
+    // If the script declares neither, an include-provided entry point is still
+    // used (issue #161).
     int32_t   m_nFileLevel;
     //INT   m_nIdentifierOrder;
 

@@ -569,28 +569,52 @@ int32_t CScriptCompiler::InstallLoader()
 		}
 		else
 		{
-			nMainIdentifier = GetTopLevelIdentifierByName("StartingConditional");
+			nMainIdentifier = GetIdentifierByName("StartingConditional");
 			if (nMainIdentifier >= 0)
 			{
-				// This is a conditional script, and should compile!
+				// This is a conditional script (the implementation may live in
+				// an #include), and should compile!
 				m_bCompileConditionalFile = TRUE;
 			}
 			else
 			{
-				if (m_bRequireEntryPoint == FALSE)
+				// A void main() that only an #include implements. The toolset
+				// decides conditional-vs-main from the top-level file and
+				// retries with the other flavour when the compile fails, so
+				// libraries that implement main() for their includers
+				// still compile. Mirror that retry.
+				nMainIdentifier = GetIdentifierByName("main");
+				if (nMainIdentifier >= 0)
 				{
-					return CSCRIPTCOMPILER_VALIDATE_ONLY;
+					m_bCompileConditionalFile = FALSE;
 				}
-				// Otherwise we're going to error just as
-				// if we are expecting a void main() function!
-				m_bCompileConditionalFile = FALSE;
+				else
+				{
+					if (m_bRequireEntryPoint == FALSE)
+					{
+						return CSCRIPTCOMPILER_VALIDATE_ONLY;
+					}
+					// Otherwise we're going to error just as
+					// if we are expecting a void main() function!
+					m_bCompileConditionalFile = FALSE;
+				}
 			}
 		}
 	}
 
+	// In toolset mode (m_bCompileConditionalOrMain == FALSE) the caller has
+	// already decided which entry point to compile, based on the top-level file.
+	// Look the chosen one up across the includes as well: the implementation may
+	// legitimately live in an #include.
+	if (m_bCompileConditionalOrMain == FALSE)
+	{
+		nMainIdentifier = (m_bCompileConditionalFile == FALSE)
+			? GetIdentifierByName("main")
+			: GetIdentifierByName("StartingConditional");
+	}
+
 	if (m_bCompileConditionalFile == FALSE)
 	{
-		nMainIdentifier = GetTopLevelIdentifierByName("main");
 		if (nMainIdentifier < 0)
 		{
 			if (m_bRequireEntryPoint == FALSE)
@@ -615,7 +639,6 @@ int32_t CScriptCompiler::InstallLoader()
 		// If m_bCompileConditionalFile == TRUE, then the only possible choice
 		// for what to compile is int StartingConditional()
 
-		nMainIdentifier = GetTopLevelIdentifierByName("StartingConditional");
 		if (nMainIdentifier < 0)
 		{
 			if (m_bRequireEntryPoint == FALSE)
@@ -6061,11 +6084,13 @@ int32_t CScriptCompiler::GetIdentifierByName(const CExoString &sIdentifierName)
 ///////////////////////////////////////////////////////////////////////////////
 //  Description:  Like GetIdentifierByName, but only considers identifiers that
 //                were declared in the script being compiled, ignoring anything
-//                pulled in via #include. The entry point (void main() vs.
-//                int StartingConditional()) must be chosen based on the file
-//                the compiler was asked to compile -- this mirrors the original
-//                toolset compiler and fixes scripts whose includes happen to
-//                define a void main() (neverwinter.nim issue #150).
+//                pulled in via #include. InstallLoader uses this to give a
+//                void main() declared by the script itself priority over
+//                int StartingConditional() (and over an include's main), which
+//                fixes scripts whose includes happen to define a void main()
+//                (neverwinter.nim issue #150). Entry points that only an
+//                #include implements remain valid; they are just lower
+//                priority (issue #161).
 ///////////////////////////////////////////////////////////////////////////////
 int32_t CScriptCompiler::GetTopLevelIdentifierByName(const CExoString &sIdentifierName)
 {
